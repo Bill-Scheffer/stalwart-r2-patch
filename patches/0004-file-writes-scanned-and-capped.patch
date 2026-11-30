@@ -121,10 +121,10 @@ index 0000000..b13a49e
 +    }
 +}
 diff --git a/crates/common/src/lib.rs b/crates/common/src/lib.rs
-index 0508b0b..569e06e 100644
+index 03df406..b08af04 100644
 --- a/crates/common/src/lib.rs
 +++ b/crates/common/src/lib.rs
-@@ -89,6 +89,7 @@ pub mod auth;
+@@ -94,6 +94,7 @@ pub mod auth;
  pub mod cache;
  pub mod config;
  pub mod expr;

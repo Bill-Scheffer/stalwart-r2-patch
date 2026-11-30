@@ -3,7 +3,8 @@
 # a narrow key. usage: e2e-admin-verbs.sh <stalwart image>
 #
 # Production-shaped: an untenanted Admin `mailadmin` owns an API key limited to exactly the API's
-# permission list (e2e-admin-verbs.perms, 264 permissions, no `impersonate`). 0007: account writes (and group joins) beyond the
+# permission list (e2e-admin-verbs.perms, 288 permissions, no `impersonate`; since v1.2 also the 15 a fresh install's User role
+# grants, which 0008 requires a key to hold, MAI-1546). 0007: account writes (and group joins) beyond the
 # key's grant are refused, ordinary ones still pass. 0008: Sieve, out-of-office, identity, and issuing and revoking an app password
 # pass on a customer's mailbox, and nothing here may read mail through JMAP or a blob download. (An issued app
 # password reads all of the mailbox's mail over IMAP, as a password reset does; a Sieve redirect copies future mail.)

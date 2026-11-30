@@ -1,9 +1,9 @@
 diff --git a/crates/jmap/src/registry/mapping/principal.rs b/crates/jmap/src/registry/mapping/principal.rs
-index 42e9c34..df75a94 100644
+index 06f5ae0..1a09639 100644
 --- a/crates/jmap/src/registry/mapping/principal.rs
 +++ b/crates/jmap/src/registry/mapping/principal.rs
-@@ -86,6 +86,33 @@ pub async fn validate_account(
-         return Ok(Err(err));
+@@ -104,6 +104,33 @@ pub async fn validate_account(
+             ))));
      }
  
 +    // MainThrive patch 0007: every group the account joins must be within the caller's grant, as the

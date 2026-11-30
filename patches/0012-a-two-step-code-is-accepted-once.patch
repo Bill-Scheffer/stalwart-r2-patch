@@ -1,5 +1,5 @@
 diff --git a/crates/common/src/auth/authentication.rs b/crates/common/src/auth/authentication.rs
-index 3fd8c0a..1995df3 100644
+index 9e6f1b7..0f3a9e9 100644
 --- a/crates/common/src/auth/authentication.rs
 +++ b/crates/common/src/auth/authentication.rs
 @@ -278,16 +278,27 @@ impl Server {
@@ -33,7 +33,7 @@ index 3fd8c0a..1995df3 100644
                          is_alias_login = account.name != auth_as_local;
                          self.access_token(account_id)
                              .await
-@@ -813,6 +824,24 @@ impl Server {
+@@ -827,6 +838,24 @@ impl Server {
  
          self.get_default_directory()
      }
@@ -59,13 +59,13 @@ index 3fd8c0a..1995df3 100644
  
  #[derive(Deserialize)]
 diff --git a/crates/common/src/lib.rs b/crates/common/src/lib.rs
-index 569e06e..b52369a 100644
+index b08af04..90a9015 100644
 --- a/crates/common/src/lib.rs
 +++ b/crates/common/src/lib.rs
-@@ -166,6 +166,9 @@ pub const KV_LOCK_SEARCH_INDEX: u8 = 17;
- pub const KV_OAUTH_CIMD: u8 = 18;
- pub const KV_RATE_LIMIT_CIMD: u8 = 19;
- pub const KV_KEY_LOOKUP: u8 = 20;
+@@ -181,6 +181,9 @@ pub const KV_LOCK_EXCHANGE_SESSION: u8 = 24;
+ pub const KV_EXCHANGE_SUBMIT: u8 = 25;
+ #[cfg(feature = "exchange")]
+ pub const KV_LOCK_EXCHANGE_SUBMIT: u8 = 26;
 +// MainThrive patch 0012: a two-step code's time step, marked when the code is accepted so it is accepted once
 +// (RFC 6238 § 5.2). Far from upstream's prefixes, so a later upstream one cannot collide with it.
 +pub const KV_TOTP_STEP_USED: u8 = 200;
@@ -73,7 +73,7 @@ index 569e06e..b52369a 100644
  #[derive(Clone)]
  pub struct Server {
 diff --git a/crates/directory/src/core/secret.rs b/crates/directory/src/core/secret.rs
-index 79987ea..e16f71f 100644
+index 9e366c4..ce6fc95 100644
 --- a/crates/directory/src/core/secret.rs
 +++ b/crates/directory/src/core/secret.rs
 @@ -25,6 +25,10 @@ use super::verifier::PasswordVerifier;
@@ -116,7 +116,7 @@ index 79987ea..e16f71f 100644
          } else if !hashed_secret.is_empty()
              && !secret.is_empty()
 diff --git a/crates/jmap/src/registry/mapping/account.rs b/crates/jmap/src/registry/mapping/account.rs
-index 390105d..f346c7c 100644
+index cd90c85..fdd0192 100644
 --- a/crates/jmap/src/registry/mapping/account.rs
 +++ b/crates/jmap/src/registry/mapping/account.rs
 @@ -231,7 +231,7 @@ pub(crate) async fn account_set(

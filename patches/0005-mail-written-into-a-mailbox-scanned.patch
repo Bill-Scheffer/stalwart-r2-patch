@@ -1,8 +1,8 @@
 diff --git a/crates/email/src/message/ingest.rs b/crates/email/src/message/ingest.rs
-index ebdc9aa..1f3a74e 100644
+index 25259b4..6441dd4 100644
 --- a/crates/email/src/message/ingest.rs
 +++ b/crates/email/src/message/ingest.rs
-@@ -334,6 +334,28 @@ impl EmailIngest for Server {
+@@ -340,6 +340,28 @@ impl EmailIngest for Server {
                  .ctx(trc::Key::Reason, "Failed to parse e-mail message.")
          })?;
  
@@ -32,10 +32,10 @@ index ebdc9aa..1f3a74e 100644
          let fields = ThreadFields::scan(message);
          let mut thread_result = self
 diff --git a/crates/imap/src/op/append.rs b/crates/imap/src/op/append.rs
-index a752d5d..07b46fb 100644
+index 58e6075..57f9d31 100644
 --- a/crates/imap/src/op/append.rs
 +++ b/crates/imap/src/op/append.rs
-@@ -359,6 +359,9 @@ fn append_error(err: trc::Error) -> trc::Error {
+@@ -348,6 +348,9 @@ fn append_error(err: trc::Error) -> trc::Error {
      } else if is_tenant_quota {
          err.details("Organization disk quota exceeded.")
              .code(ResponseCode::OverQuota)
@@ -46,10 +46,10 @@ index a752d5d..07b46fb 100644
          err
      }
 diff --git a/crates/jmap/src/email/set.rs b/crates/jmap/src/email/set.rs
-index 617028a..b668a83 100644
+index a1f9534..3927fe6 100644
 --- a/crates/jmap/src/email/set.rs
 +++ b/crates/jmap/src/email/set.rs
-@@ -1800,6 +1800,19 @@ fn record(
+@@ -1841,6 +1841,19 @@ fn record(
                          .with_description("You have exceeded your account quota."),
                  );
              }
