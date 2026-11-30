@@ -1,8 +1,8 @@
 diff --git a/crates/email/src/message/ingest.rs b/crates/email/src/message/ingest.rs
-index 25259b4..6441dd4 100644
+index acba88e..8d23e6c 100644
 --- a/crates/email/src/message/ingest.rs
 +++ b/crates/email/src/message/ingest.rs
-@@ -340,6 +340,28 @@ impl EmailIngest for Server {
+@@ -341,6 +341,28 @@ impl EmailIngest for Server {
                  .ctx(trc::Key::Reason, "Failed to parse e-mail message.")
          })?;
  

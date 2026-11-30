@@ -1,5 +1,5 @@
 diff --git a/crates/email/src/message/delivery.rs b/crates/email/src/message/delivery.rs
-index 3a60a08..bedf645 100644
+index 845df54..a207f70 100644
 --- a/crates/email/src/message/delivery.rs
 +++ b/crates/email/src/message/delivery.rs
 @@ -11,13 +11,14 @@ use common::{
@@ -45,7 +45,7 @@ index 3a60a08..bedf645 100644
              // Obtain access token
              let status = match self.access_token(account_id).await.and_then(|token| {
                  token
-@@ -346,3 +358,60 @@ impl MailDelivery for Server {
+@@ -347,3 +359,60 @@ impl MailDelivery for Server {
          result
      }
  }

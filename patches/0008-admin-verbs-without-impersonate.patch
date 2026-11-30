@@ -53,7 +53,7 @@ index 3266ee0..9ee4805 100644
      pub fn can_grant_permissions(
          &self,
 diff --git a/crates/jmap/src/api/request.rs b/crates/jmap/src/api/request.rs
-index 59e35a3..eb7dcff 100644
+index fdde0d9..2edbec6 100644
 --- a/crates/jmap/src/api/request.rs
 +++ b/crates/jmap/src/api/request.rs
 @@ -52,6 +52,7 @@ use crate::{
@@ -183,10 +183,10 @@ index 59e35a3..eb7dcff 100644
      account_id: &mut Id,
      obj: MethodObject,
 diff --git a/crates/jmap/src/blob/download.rs b/crates/jmap/src/blob/download.rs
-index 1c95092..01e7408 100644
+index dd73029..25775b0 100644
 --- a/crates/jmap/src/blob/download.rs
 +++ b/crates/jmap/src/blob/download.rs
-@@ -307,6 +307,15 @@ impl BlobDownload for Server {
+@@ -328,6 +328,15 @@ impl BlobDownload for Server {
                                  is_shared_item_readable(&resources, item, access_token)
                              })
                          }

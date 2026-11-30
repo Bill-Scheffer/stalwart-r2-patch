@@ -1,6 +1,7 @@
-# Builds Stalwart v1.2.1 from its own release source with FOURTEEN patches, each pinned to its exact files. Since v1.1.1
+# Builds Stalwart v1.2.2 from its own release source with FOURTEEN patches, each pinned to its exact files. Since v1.1.1
 # (MainThrive MAI-1441) the numbers below are the 0.16 line's, kept so the history reads; the gaps are upstream's own now.
-# On v1.2.1 (MAI-1546) every patch was rebased, none retired: each script still fails on plain v1.2.1 on its own lines.
+# On v1.2.1, then v1.2.2 (MAI-1546), every patch was rebased, none retired: each script still fails on plain v1.2.2 on its
+# own lines.
 # Retired, each measured to pass on plain v1.1.1 and to fail on plain 0.16.27:
 #  1. rust-s3's DELETE signing for R2 (rust-s3 #466): v1 has its own S3 client, which signs only what it sends.
 #  2, 3. patches 0002/0003, sharing never crosses tenants (JMAP, IMAP, WebDAV ACL): v1 refuses another tenant's grantee.
@@ -84,23 +85,25 @@ concurrency:
 
 env:
   # Upstream Stalwart release, pinned by commit: a tag can move, a commit cannot.
-  STALWART_TAG: v1.2.1
-  STALWART_SHA: 0b1342eda2eb8a211f44e1d6308cbf9d7ed61aeb
+  STALWART_TAG: v1.2.2
+  STALWART_SHA: 9944df8083af24022c64d586dd6ac949781ad6e2
   # The commit of hickory-dns that this release's Cargo.lock names, on stalwartlabs' fork (the same step says why).
   HICKORY_SHA: f8b92b17fa6c7d09a6959672592106ca1410937b
+  # The commit of rxing that v1.2.2's Cargo.lock names, on stalwartlabs' fork (QR codes in the spam filter; MAI-1546).
+  RXING_SHA: 5199da7b82b4c7d58b5ff809184369e2e858fbc4
   # The builder's base image (rustc 1.100.0), the digest the v1.1.1 stack was first built and tested with (MAI-1441), and
-  # the v1.2.1 stack too (MAI-1546): upstream's Dockerfile names a floating tag.
+  # the v1.2.1 and v1.2.2 stacks too (MAI-1546): upstream's Dockerfile names a floating tag.
   CARGO_CHEF_DIGEST: sha256:4d92a0744e1fc09016839c7658af38a00157c8d542a1684b32ce60f9a364fd31
   IMAGE: ghcr.io/bill-scheffer/stalwart-r2-patch
   # The tag after the Stalwart release: bump it with any change to what is built. p<last patch>-<build of that set>:
   # a new patch resets it (p0018-1), any other change to what is built counts up (p0017-2). Until 0017 it listed every
   # patch's own suffix, and with 0017's it reached 133 characters, past a Docker tag's 128 (MAI-1100).
-  VARIANT: p0019-2
+  VARIANT: p0019-1
   # The bug reference for every patch: plain upstream at the same release, which lacks them all, so each patch's check
   # must FAIL there on its own bug lines (and its controls PASS), or its pass here proves nothing. One reference, bumped
   # with STALWART_TAG, replaces the per-patch images of the 0.16 line (MAI-1441): every patch is re-proved on each
   # release, rather than once against the build before it. Pinned by digest.
-  UPSTREAM_IMAGE: docker.io/stalwartlabs/stalwart:v1.2.1@sha256:ed3153af935f0125ed0424b2a6d7d5891915a9249189dda76860a27f906b64ea
+  UPSTREAM_IMAGE: docker.io/stalwartlabs/stalwart:v1.2.2@sha256:7e81ee9912eb3b45eee2e5b75c3c85b316162fdb88257c22a891506d19e4ffa2
 
 jobs:
   build:
@@ -181,7 +184,7 @@ jobs:
           ! grep -q '^name = "rust-s3"$' Cargo.lock || { echo "::error::Cargo.lock names rust-s3 again: re-check R2 DELETE signing"; exit 1; }
           [ -z "$(git status --porcelain)" ] || { echo "::error::the checkout is not upstream's commit as tagged"; git status --porcelain; exit 1; }
 
-      # hickory-dns comes from a fork under stalwartlabs, by branch (stalwartlabs/hickory-dns, stalwart/0.26), which v1.2.1
+      # hickory-dns comes from a fork under stalwartlabs, by branch (stalwartlabs/hickory-dns, stalwart/0.26), which v1.2.2
       # still names at the same commit as v1.1.1 and v0.16.27. It comes from a mirror under this account (MainThrive MAI-1285), pinned by
       # commit rather than branch, so a deleted or moved fork cannot break a cold-cache build (0.16.27's opentelemetry fork
       # did, MAI-1072) and cargo resolves the commit the lock names, never a newer one. v1 names no opentelemetry fork: it
@@ -211,6 +214,15 @@ jobs:
           got=$(git init -q "$RUNNER_TEMP/hickory" && git -C "$RUNNER_TEMP/hickory" fetch -q --depth=1 "https://$HHERE" "$HICKORY_SHA" && git -C "$RUNNER_TEMP/hickory" rev-parse FETCH_HEAD) \
             || { echo "::error::$HHERE no longer serves $HICKORY_SHA"; exit 1; }
           [ "$got" = "$HICKORY_SHA" ] || { echo "::error::$HHERE served $got, not $HICKORY_SHA"; exit 1; }
+          # rxing too comes from a fork under stalwartlabs by branch, new in v1.2.2 (MAI-1546). It is not mirrored here yet,
+          # so cargo fetches the commit the lock names from there; this fails before a build if the lock moves off it or
+          # the fork no longer serves it, which is when to mirror it as hickory-dns is.
+          RX=github.com/stalwartlabs/rxing
+          [ "$(grep -c "git+https://$RX?branch=finder-candidate-cap-0.9.4#$RXING_SHA" Cargo.lock || true)" = 1 ] \
+            || { echo "::error::Cargo.lock does not name $RX at $RXING_SHA exactly once"; exit 1; }
+          got=$(git init -q "$RUNNER_TEMP/rxing" && git -C "$RUNNER_TEMP/rxing" fetch -q --depth=1 "https://$RX" "$RXING_SHA" && git -C "$RUNNER_TEMP/rxing" rev-parse FETCH_HEAD) \
+            || { echo "::error::$RX no longer serves $RXING_SHA"; exit 1; }
+          [ "$got" = "$RXING_SHA" ] || { echo "::error::$RX served $got, not $RXING_SHA"; exit 1; }
           n=$(grep -c "^FROM .*cargo-chef:latest-rust-slim-trixie AS chef$" Dockerfile || true)
           [ "$n" = 1 ] || { echo "::error::the Dockerfile's cargo-chef FROM line is not the one this pins ($n match)"; exit 1; }
           sed -i "s#cargo-chef:latest-rust-slim-trixie AS chef#cargo-chef:latest-rust-slim-trixie@$CARGO_CHEF_DIGEST AS chef#" Dockerfile
@@ -480,7 +492,7 @@ jobs:
           echo "upstream's image carries the check (${up}); this build does not"
 
       # Each check runs on the built image, then on UPSTREAM_IMAGE, plain upstream at the same release, where it must FAIL on
-      # its patch's own lines: the lines plain v1.1.1 printed (MAI-1441), and plain v1.2.1 still prints (MAI-1546), less those that carry a run's own values. A
+      # its patch's own lines: the lines plain v1.1.1 printed (MAI-1441), and plain v1.2.1 and v1.2.2 still print (MAI-1546), less those that carry a run's own values. A
       # check that cannot fail there proves nothing about the patch.
       # 0002 and 0003 retired: upstream's own since v1 (it passes on UPSTREAM_IMAGE too). Kept as a guard against upstream.
       - name: Sharing never crosses tenants (end to end, the built image)

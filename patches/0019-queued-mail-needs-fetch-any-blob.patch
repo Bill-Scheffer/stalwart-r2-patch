@@ -1,8 +1,8 @@
 diff --git a/crates/jmap/src/blob/download.rs b/crates/jmap/src/blob/download.rs
-index 01e7408..3713543 100644
+index 25775b0..dfe4133 100644
 --- a/crates/jmap/src/blob/download.rs
 +++ b/crates/jmap/src/blob/download.rs
-@@ -322,8 +322,12 @@ impl BlobDownload for Server {
+@@ -343,8 +343,12 @@ impl BlobDownload for Server {
              }
              BlobClass::Reserved { account_id, .. } => access_token.is_member(*account_id),
              BlobClass::Embedded { .. } => false,

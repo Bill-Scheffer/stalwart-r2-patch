@@ -73,10 +73,10 @@ index b08af04..90a9015 100644
  #[derive(Clone)]
  pub struct Server {
 diff --git a/crates/directory/src/core/secret.rs b/crates/directory/src/core/secret.rs
-index 9e366c4..ce6fc95 100644
+index 59ca835..384c2a1 100644
 --- a/crates/directory/src/core/secret.rs
 +++ b/crates/directory/src/core/secret.rs
-@@ -25,6 +25,10 @@ use super::verifier::PasswordVerifier;
+@@ -26,6 +26,10 @@ use super::verifier::PasswordVerifier;
  #[derive(Debug, Clone, Copy, PartialEq, Eq)]
  pub enum SecretVerificationResult {
      Valid,
@@ -87,7 +87,7 @@ index 9e366c4..ce6fc95 100644
      Invalid,
      MissingMfaToken,
  }
-@@ -38,15 +42,19 @@ pub async fn verify_mfa_secret_hash(
+@@ -39,15 +43,19 @@ pub async fn verify_mfa_secret_hash(
  ) -> trc::Result<SecretVerificationResult> {
      if let Some(totp_uri) = totp_uri {
          if let Some(totp_token) = totp_token {

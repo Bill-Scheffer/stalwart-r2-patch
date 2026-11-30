@@ -1,8 +1,8 @@
 diff --git a/crates/dav/src/request.rs b/crates/dav/src/request.rs
-index afeeedc..5e2eeaf 100644
+index f351a1e..89794b1 100644
 --- a/crates/dav/src/request.rs
 +++ b/crates/dav/src/request.rs
-@@ -626,6 +626,9 @@ impl DavRequestHandler for Server {
+@@ -630,6 +630,9 @@ impl DavRequestHandler for Server {
                      return HttpResponse::new(StatusCode::TOO_MANY_REQUESTS)
                          .with_header(header::RETRY_AFTER, "5");
                  }
@@ -101,10 +101,10 @@ index 9ee535e..5fcd1ff 100644
                          slot.is_some()
                      };
 diff --git a/crates/http/src/request.rs b/crates/http/src/request.rs
-index 5b0cbfd..3f3d7ca 100644
+index 950fe21..23a806e 100644
 --- a/crates/http/src/request.rs
 +++ b/crates/http/src/request.rs
-@@ -188,10 +188,20 @@ impl ParseHttp for Server {
+@@ -191,10 +191,20 @@ impl ParseHttp for Server {
                              session.session_id,
                          )
                          .await
@@ -129,7 +129,7 @@ index 5b0cbfd..3f3d7ca 100644
  
                          let mut request = Request::parse(
                              &bytes,
-@@ -287,6 +297,10 @@ impl ParseHttp for Server {
+@@ -329,6 +339,10 @@ impl ParseHttp for Server {
                                  Err(BodyRefusal::Busy) => {
                                      Err(trc::LimitEvent::TooManyRequests.into_err())
                                  }
@@ -141,7 +141,7 @@ index 5b0cbfd..3f3d7ca 100644
                          }
                      }
 diff --git a/crates/imap-proto/src/receiver.rs b/crates/imap-proto/src/receiver.rs
-index 9016083..5e92cac 100644
+index b0c03be..cc0597f 100644
 --- a/crates/imap-proto/src/receiver.rs
 +++ b/crates/imap-proto/src/receiver.rs
 @@ -9,7 +9,8 @@ use compact_str::{CompactString, format_compact};
@@ -167,7 +167,7 @@ index 9016083..5e92cac 100644
  }
  
  pub const MAX_UNAUTHENTICATED_REQUEST_SIZE: usize = 64 * 1024;
-@@ -206,6 +213,8 @@ impl<T: CommandParser> Receiver<T> {
+@@ -210,6 +217,8 @@ impl<T: CommandParser> Receiver<T> {
          self.skipping = false;
          self.large = None;
          self.busy = false;
@@ -176,7 +176,7 @@ index 9016083..5e92cac 100644
          err
      }
  
-@@ -219,6 +228,8 @@ impl<T: CommandParser> Receiver<T> {
+@@ -223,6 +232,8 @@ impl<T: CommandParser> Receiver<T> {
          self.skipping = false;
          self.large = None;
          self.busy = false;
@@ -185,7 +185,7 @@ index 9016083..5e92cac 100644
          Error::Error {
              response: trc::ImapEvent::Error
                  .ctx(
-@@ -234,10 +245,23 @@ impl<T: CommandParser> Receiver<T> {
+@@ -238,10 +249,23 @@ impl<T: CommandParser> Receiver<T> {
          }
      }
  
@@ -209,7 +209,7 @@ index 9016083..5e92cac 100644
          self.request = Request::default();
          self.buf.clear();
          self.current_request_size = 0;
-@@ -319,6 +343,28 @@ impl<T: CommandParser> Receiver<T> {
+@@ -323,6 +347,28 @@ impl<T: CommandParser> Receiver<T> {
      }
  
      pub fn parse(&mut self, bytes: &mut std::slice::Iter<'_, u8>) -> Result<Request<T>, Error> {
@@ -238,7 +238,7 @@ index 9016083..5e92cac 100644
          let mut state = self.state;
  
          'outer: loop {
-@@ -486,6 +532,10 @@ impl<T: CommandParser> Receiver<T> {
+@@ -490,6 +536,10 @@ impl<T: CommandParser> Receiver<T> {
                                  self.push_argument(false)?;
                                  self.push_token(Token::Dot)?;
                              }
@@ -249,7 +249,7 @@ index 9016083..5e92cac 100644
                              b'\n' if self.skipping => {
                                  self.end_skipped_command();
                                  state = self.start_state;
-@@ -585,26 +635,24 @@ impl<T: CommandParser> Receiver<T> {
+@@ -589,26 +639,24 @@ impl<T: CommandParser> Receiver<T> {
                                  if oversize && !non_sync {
                                      return Err(self.literal_size_error());
                                  }
@@ -288,7 +288,7 @@ index 9016083..5e92cac 100644
                                          // A non-sync literal is on its way already: read it and drop it.
                                          self.busy = true;
                                      }
-@@ -693,6 +741,30 @@ impl<T: CommandParser> Receiver<T> {
+@@ -697,6 +745,30 @@ impl<T: CommandParser> Receiver<T> {
                      state = State::Argument { last_ch: b' ' };
                  }
                  State::LiteralData { remaining } => {
@@ -319,7 +319,7 @@ index 9016083..5e92cac 100644
                      let Some(&ch) = bytes.next() else { break };
                      self.buf.push_unchecked(ch);
                      let mut remaining = remaining - 1;
-@@ -955,6 +1027,8 @@ impl<T: CommandParser> Default for Receiver<T> {
+@@ -959,6 +1031,8 @@ impl<T: CommandParser> Default for Receiver<T> {
              large: None,
              busy: false,
              count_messages: false,
@@ -329,10 +329,10 @@ index 9016083..5e92cac 100644
          }
      }
 diff --git a/crates/imap/src/core/session.rs b/crates/imap/src/core/session.rs
-index ae14397..87817e9 100644
+index 73607e7..eb5040a 100644
 --- a/crates/imap/src/core/session.rs
 +++ b/crates/imap/src/core/session.rs
-@@ -55,7 +55,13 @@ impl<T: SessionStream> Session<T> {
+@@ -58,7 +58,13 @@ impl<T: SessionStream> Session<T> {
          loop {
              tokio::select! {
                  result = tokio::time::timeout(
