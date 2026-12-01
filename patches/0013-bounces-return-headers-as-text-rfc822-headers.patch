@@ -1,8 +1,8 @@
 diff --git a/crates/smtp/src/queue/dsn.rs b/crates/smtp/src/queue/dsn.rs
-index a4006dc..07a7e8f 100644
+index ec581fb..a2fb65f 100644
 --- a/crates/smtp/src/queue/dsn.rs
 +++ b/crates/smtp/src/queue/dsn.rs
-@@ -379,7 +379,11 @@ impl PropagateDsn for Server {
+@@ -383,7 +383,11 @@ impl PropagateDsn for Server {
      }
  }
  
@@ -15,7 +15,7 @@ index a4006dc..07a7e8f 100644
  const MAX_DKIM2_HEADER_SIZE: usize = 1024 * 1024;
  const MAX_DSN_DOMAINS: usize = 8;
  
-@@ -420,10 +424,7 @@ impl ReturnedPart {
+@@ -424,10 +428,7 @@ impl ReturnedPart {
  
      fn into_mime_part(self) -> MimePart<'static> {
          match self {
@@ -27,8 +27,8 @@ index a4006dc..07a7e8f 100644
              ReturnedPart::Dkim2Headers { headers, .. } => rfc822_headers_part(headers.into()),
          }
      }
-@@ -1266,6 +1267,29 @@ fn strip_brackets(address: &str) -> &str {
-     address.trim_start_matches('<').trim_end_matches('>')
+@@ -1386,6 +1387,29 @@ fn delivery_status_part(status: String) -> MimePart<'static> {
+     .transfer_encoding(encoding)
  }
  
 +// MainThrive patch 0013: the DSN returns the original's headers only, which is RFC 6522's text/rfc822-headers, as

@@ -53,7 +53,7 @@ index 5d22b0a..bc61d83 100644
          ))
          .write_to_vec()
 diff --git a/crates/services/src/task_manager/tasks/imip.rs b/crates/services/src/task_manager/tasks/imip.rs
-index 9902c36..a855bb9 100644
+index 0135c74..6294ab8 100644
 --- a/crates/services/src/task_manager/tasks/imip.rs
 +++ b/crates/services/src/task_manager/tasks/imip.rs
 @@ -10,7 +10,7 @@ use crate::task_manager::{
@@ -65,7 +65,7 @@ index 9902c36..a855bb9 100644
      auth::AccountInfo,
      config::groupware::CalendarTemplateVariable,
      i18n::Locale,
-@@ -89,32 +89,8 @@ async fn send_imip(
+@@ -96,32 +96,8 @@ async fn send_imip(
          .and_then(|msg| msg.from.rsplit('@').next())
          .unwrap_or("localhost");
  
@@ -98,8 +98,8 @@ index 9902c36..a855bb9 100644
 -    .cid(&logo_cid);
  
      let account_info = server
-         .account_info(account_id)
-@@ -229,7 +205,6 @@ async fn send_imip(
+         .build_account_info(account)
+@@ -241,7 +217,6 @@ async fn send_imip(
                                          ),
                                      ]),
                                  ),

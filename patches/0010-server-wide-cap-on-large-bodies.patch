@@ -1,8 +1,8 @@
 diff --git a/crates/dav/src/request.rs b/crates/dav/src/request.rs
-index 6bb7989..e0e28ba 100644
+index 54e2fdb..f351a1e 100644
 --- a/crates/dav/src/request.rs
 +++ b/crates/dav/src/request.rs
-@@ -48,7 +48,7 @@ use dav_proto::{
+@@ -50,7 +50,7 @@ use dav_proto::{
          },
      },
  };
@@ -11,7 +11,7 @@ index 6bb7989..e0e28ba 100644
  use hyper::{StatusCode, header};
  use registry::schema::enums::Permission;
  use std::{
-@@ -598,7 +598,7 @@ impl DavRequestHandler for Server {
+@@ -614,7 +614,7 @@ impl DavRequestHandler for Server {
                  .and_then(|v| v.parse::<u64>().ok())
                  .is_some_and(|len| len > 0)
          {
@@ -20,7 +20,7 @@ index 6bb7989..e0e28ba 100644
                  &mut request,
                  if !access_token.has_permission(Permission::UnlimitedUploads) {
                      self.core.groupware.max_request_size
-@@ -609,15 +609,20 @@ impl DavRequestHandler for Server {
+@@ -625,15 +625,20 @@ impl DavRequestHandler for Server {
              )
              .await
              {
@@ -51,7 +51,7 @@ index 6bb7989..e0e28ba 100644
          } else {
              Vec::new()
 diff --git a/crates/http-proto/Cargo.toml b/crates/http-proto/Cargo.toml
-index 9a5b57e..dc990d3 100644
+index a262503..ff63d73 100644
 --- a/crates/http-proto/Cargo.toml
 +++ b/crates/http-proto/Cargo.toml
 @@ -6,6 +6,7 @@ edition = "2024"
@@ -63,15 +63,15 @@ index 9a5b57e..dc990d3 100644
  serde = { version = "1.0", features = ["derive"]}
  serde_json = "1.0"
 diff --git a/crates/http-proto/src/request.rs b/crates/http-proto/src/request.rs
-index fc80101..41468d3 100644
+index 25b4895..9ee535e 100644
 --- a/crates/http-proto/src/request.rs
 +++ b/crates/http-proto/src/request.rs
 @@ -4,12 +4,14 @@
   * SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-SEL
   */
  
--use std::borrow::Cow;
-+use std::{borrow::Cow, sync::Arc};
+-use std::{borrow::Cow, time::Duration};
++use std::{borrow::Cow, sync::Arc, time::Duration};
  
  use compact_str::{CompactString, ToCompactString};
  use http_body_util::BodyExt;
@@ -82,7 +82,7 @@ index fc80101..41468d3 100644
  use crate::HttpRequest;
  
  const MIN_FIRST_BODY_ALLOCATION: usize = 4 * 1024;
-@@ -23,11 +25,35 @@ pub fn decode_path_element(item: &str) -> Cow<'_, str> {
+@@ -27,11 +29,35 @@ pub fn decode_path_element(item: &str) -> Cow<'_, str> {
          .unwrap_or_else(|_| item.into())
  }
  
@@ -118,9 +118,15 @@ index fc80101..41468d3 100644
      let declared = req
          .body()
          .size_hint()
-@@ -37,8 +63,35 @@ pub async fn fetch_body(
-     let mut bytes = Vec::new();
-     while let Some(Ok(frame)) = req.frame().await {
+@@ -50,12 +76,40 @@ pub async fn fetch_body(
+                     Details = "Request body read timed out",
+                     Size = bytes.len(),
+                 );
+-                return None;
++                // MainThrive patch 0010: upstream's own timeout, refused as upstream refuses it (SizeRequest).
++                return Err(BodyRefusal::TooLarge);
+             }
+         };
          if let Some(data) = frame.data_ref() {
 +            if let Some(read) = &mut busy {
 +                *read += data.len();
@@ -154,7 +160,7 @@ index fc80101..41468d3 100644
                  if let Some(declared) = declared
                      && len > bytes.capacity()
                  {
-@@ -78,11 +131,18 @@ pub async fn fetch_body(
+@@ -95,11 +149,18 @@ pub async fn fetch_body(
                      Limit = max_size,
                  );
  
@@ -174,7 +180,7 @@ index fc80101..41468d3 100644
      trc::event!(
          Http(trc::HttpEvent::RequestBody),
          SpanId = session_id,
-@@ -98,5 +158,5 @@ pub async fn fetch_body(
+@@ -115,5 +176,5 @@ pub async fn fetch_body(
          Size = bytes.len(),
      );
  
@@ -182,20 +188,20 @@ index fc80101..41468d3 100644
 +    Ok(bytes)
  }
 diff --git a/crates/http/src/request.rs b/crates/http/src/request.rs
-index 51c6e00..0845171 100644
+index 43a6276..950fe21 100644
 --- a/crates/http/src/request.rs
 +++ b/crates/http/src/request.rs
-@@ -41,7 +41,8 @@ use dav::{DavMethod, request::DavRequestHandler};
+@@ -47,7 +47,8 @@ use exchange::{
  use groupware::DavResourceName;
  use http_proto::{
      DownloadResponse, HttpContext, HttpRequest, HttpResponse, HttpResponseBody, HttpSessionData,
--    JsonProblemResponse, ToHttpResponse, form_urlencoded, request::fetch_body,
-+    JsonProblemResponse, ToHttpResponse, form_urlencoded,
+-    JsonProblemResponse, ToHttpResponse, form_urlencoded, range::ByteRange, request::fetch_body,
++    JsonProblemResponse, ToHttpResponse, form_urlencoded, range::ByteRange,
 +    request::{BodyRefusal, fetch_body, fetch_body_or_busy},
  };
  use hyper::{
      Method, StatusCode,
-@@ -168,7 +169,8 @@ impl ParseHttp for Server {
+@@ -183,13 +184,17 @@ impl ParseHttp for Server {
                              }
                          }
  
@@ -203,9 +209,7 @@ index 51c6e00..0845171 100644
 +                        // MainThrive patch 0010: a large body past the server's budget is refused retryably.
 +                        let bytes = fetch_body_or_busy(
                              &mut req,
-                             if !access_token.has_permission(Permission::UnlimitedUploads) {
-                                 self.core.jmap.upload_max_size
-@@ -178,7 +180,10 @@ impl ParseHttp for Server {
+                             self.core.jmap.request_max_size,
                              session.session_id,
                          )
                          .await
@@ -217,7 +221,7 @@ index 51c6e00..0845171 100644
  
                          let mut request = Request::parse(
                              &bytes,
-@@ -244,7 +249,8 @@ impl ParseHttp for Server {
+@@ -294,7 +299,8 @@ impl ParseHttp for Server {
                          if let Some(account_id) = path.next().and_then(|p| Id::from_str(p).ok()) {
                              access_token.assert_is_member(account_id)?;
  
@@ -227,7 +231,7 @@ index 51c6e00..0845171 100644
                                  &mut req,
                                  if !access_token.has_permission(Permission::UnlimitedUploads) {
                                      self.core.jmap.upload_max_size
-@@ -255,7 +261,7 @@ impl ParseHttp for Server {
+@@ -305,7 +311,7 @@ impl ParseHttp for Server {
                              )
                              .await
                              {
@@ -236,7 +240,7 @@ index 51c6e00..0845171 100644
                                      .blob_upload(
                                          account_id,
                                          req.headers()
-@@ -267,7 +273,12 @@ impl ParseHttp for Server {
+@@ -317,7 +323,12 @@ impl ParseHttp for Server {
                                      )
                                      .await?
                                      .into_http_response()),
@@ -251,10 +255,10 @@ index 51c6e00..0845171 100644
                          }
                      }
 diff --git a/crates/imap-proto/src/parser/mod.rs b/crates/imap-proto/src/parser/mod.rs
-index bc75824..4cd1051 100644
+index da84115..0406640 100644
 --- a/crates/imap-proto/src/parser/mod.rs
 +++ b/crates/imap-proto/src/parser/mod.rs
-@@ -95,6 +95,11 @@ impl CommandParser for Command {
+@@ -97,6 +97,11 @@ impl CommandParser for Command {
          matches!(self, Command::Fetch(_))
      }
  
@@ -267,7 +271,7 @@ index bc75824..4cd1051 100644
      fn tokenize_nil(&self) -> bool {
          matches!(self, Command::SetMetadata)
 diff --git a/crates/imap-proto/src/receiver.rs b/crates/imap-proto/src/receiver.rs
-index 1d541eb..9016083 100644
+index 5e006f8..b0c03be 100644
 --- a/crates/imap-proto/src/receiver.rs
 +++ b/crates/imap-proto/src/receiver.rs
 @@ -9,6 +9,7 @@ use compact_str::{CompactString, format_compact};
@@ -306,7 +310,7 @@ index 1d541eb..9016083 100644
  }
  
  pub const MAX_UNAUTHENTICATED_REQUEST_SIZE: usize = 64 * 1024;
-@@ -189,11 +204,40 @@ impl<T: CommandParser> Receiver<T> {
+@@ -193,11 +208,40 @@ impl<T: CommandParser> Receiver<T> {
          self.state = self.start_state;
          self.current_request_size = 0;
          self.skipping = false;
@@ -347,7 +351,7 @@ index 1d541eb..9016083 100644
          self.request = Request::default();
          self.buf.clear();
          self.current_request_size = 0;
-@@ -541,8 +585,32 @@ impl<T: CommandParser> Receiver<T> {
+@@ -545,8 +589,32 @@ impl<T: CommandParser> Receiver<T> {
                                  if oversize && !non_sync {
                                      return Err(self.literal_size_error());
                                  }
@@ -381,7 +385,7 @@ index 1d541eb..9016083 100644
                                      self.buf.resize_buffer(size as usize);
                                  }
                                  self.buf.clear();
-@@ -579,6 +647,13 @@ impl<T: CommandParser> Receiver<T> {
+@@ -583,6 +651,13 @@ impl<T: CommandParser> Receiver<T> {
                      if ch == b'\n' {
                          if self.skipping {
                              state = State::LiteralDiscard { remaining: size };
@@ -395,7 +399,7 @@ index 1d541eb..9016083 100644
                          } else if non_sync
                              && self.current_request_size + size as usize > self.max_request_size
                          {
-@@ -877,6 +952,9 @@ impl<T: CommandParser> Default for Receiver<T> {
+@@ -881,6 +956,9 @@ impl<T: CommandParser> Default for Receiver<T> {
              start_state: State::Start,
              max_request_size: 25 * 1024 * 1024,
              current_request_size: 0,
@@ -406,7 +410,7 @@ index 1d541eb..9016083 100644
          }
      }
 diff --git a/crates/imap/src/core/client.rs b/crates/imap/src/core/client.rs
-index fe09971..a19e01f 100644
+index 0496922..8652710 100644
 --- a/crates/imap/src/core/client.rs
 +++ b/crates/imap/src/core/client.rs
 @@ -11,7 +11,7 @@ use imap_proto::{
@@ -455,7 +459,7 @@ index fe09971..a19e01f 100644
                      .map(|_| SessionResult::Continue),
                  Command::Close => self
 diff --git a/crates/imap/src/op/append.rs b/crates/imap/src/op/append.rs
-index 07b46fb..2b91e54 100644
+index 57f9d31..d0f5f63 100644
 --- a/crates/imap/src/op/append.rs
 +++ b/crates/imap/src/op/append.rs
 @@ -25,6 +25,7 @@ use imap_proto::{
@@ -476,10 +480,10 @@ index 07b46fb..2b91e54 100644
          // Validate access
          self.assert_has_permission(Permission::ImapAppend)?;
 diff --git a/crates/main/src/main.rs b/crates/main/src/main.rs
-index 72a5934..294110e 100644
+index 44eb27f..c94c64a 100644
 --- a/crates/main/src/main.rs
 +++ b/crates/main/src/main.rs
-@@ -57,6 +57,9 @@ async fn async_main() -> ExitCode {
+@@ -60,6 +60,9 @@ async fn async_main() -> ExitCode {
      // Prepare the archive compression dictionaries
      store::write::compress::init();
  
@@ -490,10 +494,10 @@ index 72a5934..294110e 100644
      let mut init = BootManager::init().await;
  
 diff --git a/crates/smtp/src/core/mod.rs b/crates/smtp/src/core/mod.rs
-index fdc60b0..9920641 100644
+index 0f5792a..8bbf4f6 100644
 --- a/crates/smtp/src/core/mod.rs
 +++ b/crates/smtp/src/core/mod.rs
-@@ -24,7 +24,7 @@ use std::{
+@@ -27,7 +27,7 @@ use std::{
      time::{Duration, Instant},
  };
  use tokio::io::{AsyncRead, AsyncWrite};
@@ -502,7 +506,7 @@ index fdc60b0..9920641 100644
  
  pub mod params;
  pub mod throttle;
-@@ -88,6 +88,8 @@ pub struct SessionData {
+@@ -92,6 +92,8 @@ pub struct SessionData {
      pub message: Vec<u8>,
      pub message_size: usize,
      pub message_memory: Option<MemoryReservation>,
@@ -510,8 +514,8 @@ index fdc60b0..9920641 100644
 +    pub large_message: Option<Slot>,
  
      pub authenticated_as: Option<AccountInfo>,
-     pub auth_errors: usize,
-@@ -173,6 +175,7 @@ impl SessionData {
+     pub access_token: Option<AccessToken>,
+@@ -180,6 +182,7 @@ impl SessionData {
              message: Vec::with_capacity(0),
              message_size: 0,
              message_memory: None,
@@ -519,16 +523,16 @@ index fdc60b0..9920641 100644
              auth_errors: 0,
              messages_sent: 0,
              bytes_left: 0,
-@@ -307,6 +310,7 @@ impl SessionData {
+@@ -315,6 +318,7 @@ impl SessionData {
              message,
              message_size: 0,
              message_memory: None,
 +            large_message: None,
              authenticated_as: Some(authenticated_as),
+             access_token: None,
              auth_errors: 0,
-             priority: 0,
 diff --git a/crates/smtp/src/inbound/session.rs b/crates/smtp/src/inbound/session.rs
-index 6f4fb99..d46a2ea 100644
+index 6a4e3a8..348cc20 100644
 --- a/crates/smtp/src/inbound/session.rs
 +++ b/crates/smtp/src/inbound/session.rs
 @@ -6,6 +6,11 @@
@@ -543,7 +547,7 @@ index 6f4fb99..d46a2ea 100644
  use common::{
      config::server::ServerProtocol,
      expr::{Bump, Variable, functions::ResolveVariable},
-@@ -379,7 +384,13 @@ impl<T: SessionStream> Session<T> {
+@@ -392,7 +397,13 @@ impl<T: SessionStream> Session<T> {
                  },
                  State::Data(receiver) => {
                      if self.data.message.len() + bytes.len() < self.params.max_message_size {
@@ -558,7 +562,7 @@ index 6f4fb99..d46a2ea 100644
                              state = State::SkipData(
                                  DummyDataReceiver::new_data(receiver),
                                  INSUFFICIENT_STORAGE,
-@@ -417,6 +428,19 @@ impl<T: SessionStream> Session<T> {
+@@ -430,6 +441,19 @@ impl<T: SessionStream> Session<T> {
                      receiver,
                      bytes_left,
                  } => {
@@ -578,7 +582,7 @@ index 6f4fb99..d46a2ea 100644
                      if !self.grow_message_buffer(iter.len().min(*bytes_left)) {
                          let bytes_left = *bytes_left;
                          self.reset();
-@@ -481,6 +505,7 @@ impl<T: SessionStream> Session<T> {
+@@ -494,6 +518,7 @@ impl<T: SessionStream> Session<T> {
                              DataFailure::Chunk => {
                                  self.data.message = Vec::with_capacity(0);
                                  self.data.message_memory = None;
@@ -586,7 +590,7 @@ index 6f4fb99..d46a2ea 100644
                                  self.write(response).await?;
                              }
                              DataFailure::Transaction => {
-@@ -514,6 +539,35 @@ impl<T: SessionStream> Session<T> {
+@@ -527,6 +552,35 @@ impl<T: SessionStream> Session<T> {
          Ok(true)
      }
  
@@ -622,7 +626,7 @@ index 6f4fb99..d46a2ea 100644
      fn grow_message_buffer(&mut self, incoming: usize) -> bool {
          let required = self.data.message.len().saturating_add(incoming);
          let capacity = self.data.message.capacity();
-@@ -582,6 +636,7 @@ impl<T: AsyncWrite + AsyncRead + Unpin> Session<T> {
+@@ -595,6 +649,7 @@ impl<T: AsyncWrite + AsyncRead + Unpin> Session<T> {
          self.data.rcpt_to.clear();
          self.data.message = Vec::with_capacity(0);
          self.data.message_memory = None;
@@ -761,7 +765,7 @@ index 0000000..cb2a2e4
 +    }
 +}
 diff --git a/crates/utils/src/lib.rs b/crates/utils/src/lib.rs
-index 9afaa66..837b9f4 100644
+index 62ad3f7..133392a 100644
 --- a/crates/utils/src/lib.rs
 +++ b/crates/utils/src/lib.rs
 @@ -15,6 +15,7 @@ pub mod cron;

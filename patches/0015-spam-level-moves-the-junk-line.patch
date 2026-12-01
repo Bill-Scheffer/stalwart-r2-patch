@@ -1,5 +1,5 @@
 diff --git a/crates/email/src/message/delivery.rs b/crates/email/src/message/delivery.rs
-index 70b2280..36ec9f5 100644
+index 845df54..a207f70 100644
 --- a/crates/email/src/message/delivery.rs
 +++ b/crates/email/src/message/delivery.rs
 @@ -11,13 +11,14 @@ use common::{
@@ -18,7 +18,7 @@ index 70b2280..36ec9f5 100644
  
  pub const ORCPT_ADDR_TYPE: &str = "rfc822;";
  
-@@ -168,7 +169,7 @@ impl MailDelivery for Server {
+@@ -176,7 +177,7 @@ impl MailDelivery for Server {
              .as_ref()
              .is_some_and(|parsed| self.harvest_candidate(parsed));
  
@@ -27,7 +27,7 @@ index 70b2280..36ec9f5 100644
              let account_id = match self.account_id_from_email(&rcpt.address, false).await {
                  Ok(Some(account_id)) => account_id,
                  Ok(None) => {
-@@ -200,6 +201,17 @@ impl MailDelivery for Server {
+@@ -208,6 +209,17 @@ impl MailDelivery for Server {
                  continue;
              }
  
@@ -45,7 +45,7 @@ index 70b2280..36ec9f5 100644
              // Obtain access token
              let status = match self.access_token(account_id).await.and_then(|token| {
                  token
-@@ -337,3 +349,60 @@ impl MailDelivery for Server {
+@@ -347,3 +359,60 @@ impl MailDelivery for Server {
          result
      }
  }
