@@ -100,9 +100,21 @@ those bytes come from, and it fails on a release that no longer names that fork 
 by its `stalwart/0.26` branch. The workflow takes that commit from `Bill-Scheffer/hickory-dns`, a mirror like the one above,
 and pins it by commit (`rev`, `HICKORY_SHA`) instead of the branch, so cargo cannot move to a newer commit. Its tarball is
 the same bytes as the fork's and as upstream `hickory-dns/hickory-dns`'s, which still serves it by id. The same step checks it the same way.
+v1 adds two more forks from the same org, and both come from mirrors the same way (MainThrive MAI-1492):
+`rust-rocksdb` at `f6169ca3` (`stalwart/0.25`, `ROCKSDB_SHA`) from `Bill-Scheffer/rust-rocksdb`, and `rxing` at `5199da7b`
+(`finder-candidate-cap-0.9.4`, `RXING_SHA`) from `Bill-Scheffer/rxing`. That `rust-rocksdb` commit also pins RocksDB's
+C++ source as a submodule, `librocksdb-sys/rocksdb`, at `d2ea7067` (`ROCKSDB_SUBMODULE_SHA`), a commit that exists only on
+a fourth fork, `stalwartlabs/rocksdb`. Its URL is inside the mirrored commit, so the workflow cannot rewrite it; instead
+the builder's git config sends it to `Bill-Scheffer/rocksdb` (`url.insteadOf`, which cargo honours for submodules) and
+sends every other `github.com/stalwartlabs/` address to a host that does not exist. A build that passes therefore
+fetched nothing from a `stalwartlabs` fork. The step fetches each mirrored commit by id before the build, and stops if
+the lock names any `stalwartlabs` source it does not mirror, or if `rust-rocksdb` names another `stalwartlabs` submodule.
 The builder's base, `cargo-chef:latest-rust-slim-trixie` in upstream's Dockerfile, floats, which is how the cached dependency
 layer was lost, so the workflow pins it to the digest of the last green build (`CARGO_CHEF_DIGEST`). Moving it is a deliberate
-change: bump `VARIANT`. The final stage's `debian:trixie-slim` still floats, so a build takes that base's current security fixes.
+change: bump `VARIANT`. The build pulls that digest from this repository's own package, tagged `cargo-chef-<first 12 hex>`,
+not from Docker Hub (MainThrive MAI-1351). A main build or a dispatch copies it from Docker Hub once (`imagetools create`,
+which keeps the digest), and every build reads the tag back and refuses one that names any other digest. A pull request
+never pushes, so a new `CARGO_CHEF_DIGEST` needs one dispatch of its branch before its pull request can build. The final stage's `debian:trixie-slim` still floats, so a build takes that base's current security fixes.
 
 Image: `ghcr.io/bill-scheffer/stalwart-r2-patch:<stalwart tag>-<VARIANT>`. Pin it by digest.
 
