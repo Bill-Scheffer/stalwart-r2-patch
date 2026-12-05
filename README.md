@@ -102,7 +102,10 @@ and pins it by commit (`rev`, `HICKORY_SHA`) instead of the branch, so cargo can
 the same bytes as the fork's and as upstream `hickory-dns/hickory-dns`'s, which still serves it by id. The same step checks it the same way.
 The builder's base, `cargo-chef:latest-rust-slim-trixie` in upstream's Dockerfile, floats, which is how the cached dependency
 layer was lost, so the workflow pins it to the digest of the last green build (`CARGO_CHEF_DIGEST`). Moving it is a deliberate
-change: bump `VARIANT`. The final stage's `debian:trixie-slim` still floats, so a build takes that base's current security fixes.
+change: bump `VARIANT`. The build pulls that digest from this repository's own package, tagged `cargo-chef-<first 12 hex>`,
+not from Docker Hub (MainThrive MAI-1351). A main build or a dispatch copies it from Docker Hub once (`imagetools create`,
+which keeps the digest), and every build reads the tag back and refuses one that names any other digest. A pull request
+never pushes, so a new `CARGO_CHEF_DIGEST` needs one dispatch of its branch before its pull request can build. The final stage's `debian:trixie-slim` still floats, so a build takes that base's current security fixes.
 
 Image: `ghcr.io/bill-scheffer/stalwart-r2-patch:<stalwart tag>-<VARIANT>`. Pin it by digest.
 

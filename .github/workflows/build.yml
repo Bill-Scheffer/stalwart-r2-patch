@@ -94,11 +94,14 @@ env:
   # The builder's base image (rustc 1.100.0), the digest the v1.1.1 stack was first built and tested with (MAI-1441), and
   # the v1.2.1 and v1.2.2 stacks too (MAI-1546): upstream's Dockerfile names a floating tag.
   CARGO_CHEF_DIGEST: sha256:4d92a0744e1fc09016839c7658af38a00157c8d542a1684b32ce60f9a364fd31
+  # Where that digest came from. The build pulls it from this repository's own package instead, tagged
+  # cargo-chef-<first 12 hex of the digest>, so it does not depend on Docker Hub keeping it (MainThrive MAI-1351).
+  CARGO_CHEF_SOURCE: docker.io/lukemathwalker/cargo-chef:latest-rust-slim-trixie
   IMAGE: ghcr.io/bill-scheffer/stalwart-r2-patch
   # The tag after the Stalwart release: bump it with any change to what is built. p<last patch>-<build of that set>:
   # a new patch resets it (p0018-1), any other change to what is built counts up (p0017-2). Until 0017 it listed every
   # patch's own suffix, and with 0017's it reached 133 characters, past a Docker tag's 128 (MAI-1100).
-  VARIANT: p0019-1
+  VARIANT: p0019-2
   # The bug reference for every patch: plain upstream at the same release, which lacks them all, so each patch's check
   # must FAIL there on its own bug lines (and its controls PASS), or its pass here proves nothing. One reference, bumped
   # with STALWART_TAG, replaces the per-patch images of the 0.16 line (MAI-1441): every patch is re-proved on each
@@ -173,6 +176,33 @@ jobs:
           echo "${tag} already names ${digest}, built from ${rev}; nothing that goes into the image changed, so it is not re-pushed"
           echo publish=false >> "$GITHUB_OUTPUT"
 
+      # The builder's base, pulled from this package rather than Docker Hub (MainThrive MAI-1351). The copy is made once,
+      # by a main build or a dispatch (a pull request never logs in or pushes), and is the index Docker Hub serves at
+      # CARGO_CHEF_DIGEST, byte for byte (`imagetools create` of a single index keeps its digest, measured): so the tag is
+      # read back and must name exactly that digest, and the build then pulls it by that digest. The package is public,
+      # so a pull request reads the copy without logging in; until a main build or a dispatch has made it, a pull
+      # request fails here and says so. A new CARGO_CHEF_DIGEST is copied by the first main build or dispatch after it.
+      - name: The builder's base is in this package, at exactly CARGO_CHEF_DIGEST
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          copy="${IMAGE}:cargo-chef-${CARGO_CHEF_DIGEST:7:12}"
+          resolve() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'; }
+          if ! have=$(resolve "$copy" 2>&1); then
+            case "$have" in *": not found"*) ;; *) echo "::error::cannot read ${copy}: ${have}"; exit 1 ;; esac
+            if [ "$GITHUB_REF" != refs/heads/main ] && [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+              echo "::error::${copy} does not exist yet: a main build or a dispatch copies it (a pull request never pushes)"
+              exit 1
+            fi
+            echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+            docker buildx imagetools create --prefer-index=false -t "$copy" "${CARGO_CHEF_SOURCE}@${CARGO_CHEF_DIGEST}"
+            have=$(resolve "$copy")
+            echo "copied ${CARGO_CHEF_SOURCE}@${CARGO_CHEF_DIGEST} to ${copy}"
+          fi
+          [ "$have" = "$CARGO_CHEF_DIGEST" ] || { echo "::error::${copy} names ${have}, not ${CARGO_CHEF_DIGEST}"; exit 1; }
+          echo "${copy} -> ${have}"
+
       # v1 has its own S3 client (crates/s3), which signs exactly the headers it sends, so no DELETE signs a header it
       # never sends (rust-s3 #466, this repository's first patch, cannot recur); rust-s3 is gone from the lock. What is
       # left to hold here is that the checkout is upstream's commit, untouched. R2 deletes are proven on a copy bucket
@@ -191,7 +221,8 @@ jobs:
       # dropped those crates for its own exporters. The counts fail on a release that names hickory differently: re-check
       # this step then.
       # The base image goes with it: upstream's Dockerfile builds on a floating tag, which is how the cached layer was lost and
-      # what would change the compiler under a security fix. It is pinned here.
+      # what would change the compiler under a security fix. It is pinned here, by digest, to this package's copy (the step
+      # above made it and read it back).
       - name: hickory-dns is the commit Stalwart's lock names, from where that commit still exists, and the builder's base is pinned
         working-directory: stalwart
         run: |
@@ -223,11 +254,12 @@ jobs:
           got=$(git init -q "$RUNNER_TEMP/rxing" && git -C "$RUNNER_TEMP/rxing" fetch -q --depth=1 "https://$RX" "$RXING_SHA" && git -C "$RUNNER_TEMP/rxing" rev-parse FETCH_HEAD) \
             || { echo "::error::$RX no longer serves $RXING_SHA"; exit 1; }
           [ "$got" = "$RXING_SHA" ] || { echo "::error::$RX served $got, not $RXING_SHA"; exit 1; }
-          n=$(grep -c "^FROM .*cargo-chef:latest-rust-slim-trixie AS chef$" Dockerfile || true)
+          n=$(grep -c "^FROM .* $CARGO_CHEF_SOURCE AS chef$" Dockerfile || true)
           [ "$n" = 1 ] || { echo "::error::the Dockerfile's cargo-chef FROM line is not the one this pins ($n match)"; exit 1; }
-          sed -i "s#cargo-chef:latest-rust-slim-trixie AS chef#cargo-chef:latest-rust-slim-trixie@$CARGO_CHEF_DIGEST AS chef#" Dockerfile
-          grep -qxF "FROM --platform=\$BUILDPLATFORM docker.io/lukemathwalker/cargo-chef:latest-rust-slim-trixie@$CARGO_CHEF_DIGEST AS chef" Dockerfile \
+          sed -i "s# $CARGO_CHEF_SOURCE AS chef# ${IMAGE}:cargo-chef-${CARGO_CHEF_DIGEST:7:12}@$CARGO_CHEF_DIGEST AS chef#" Dockerfile
+          grep -qxF "FROM --platform=\$BUILDPLATFORM ${IMAGE}:cargo-chef-${CARGO_CHEF_DIGEST:7:12}@$CARGO_CHEF_DIGEST AS chef" Dockerfile \
             || { echo "::error::the base image was not pinned"; exit 1; }
+          ! grep -q 'docker.io/lukemathwalker' Dockerfile || { echo "::error::the Dockerfile still names Docker Hub's cargo-chef"; exit 1; }
           # Stage them, so the next step's diff under crates/ is 0004 alone.
           git add -- Cargo.lock Cargo.toml Dockerfile
 
