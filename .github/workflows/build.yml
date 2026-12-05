@@ -85,8 +85,8 @@ concurrency:
 
 env:
   # Upstream Stalwart release, pinned by commit: a tag can move, a commit cannot.
-  STALWART_TAG: v1.2.2
-  STALWART_SHA: 9944df8083af24022c64d586dd6ac949781ad6e2
+  STALWART_TAG: v1.2.3
+  STALWART_SHA: a0b3c630c1dab5b43ab83e9c64246b3bc1b9850e
   # The commit of hickory-dns that this release's Cargo.lock names, on stalwartlabs' fork (the same step says why).
   HICKORY_SHA: f8b92b17fa6c7d09a6959672592106ca1410937b
   # The commit of rxing that v1.2.2's Cargo.lock names, on stalwartlabs' fork (QR codes in the spam filter; MAI-1546).
