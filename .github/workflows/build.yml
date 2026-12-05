@@ -208,6 +208,7 @@ jobs:
           fi
           [ "$have" = "$CARGO_CHEF_DIGEST" ] || { echo "::error::${copy} names ${have}, not ${CARGO_CHEF_DIGEST}"; exit 1; }
           echo "${copy} -> ${have}"
+          echo "CARGO_CHEF_COPY=${copy}" >> "$GITHUB_ENV"
 
       # v1 has its own S3 client (crates/s3), which signs exactly the headers it sends, so no DELETE signs a header it
       # never sends (rust-s3 #466, this repository's first patch, cannot recur); rust-s3 is gone from the lock. What is
@@ -240,13 +241,15 @@ jobs:
           set -eu
           ! grep -q 'opentelemetry-rust' Cargo.lock || { echo "::error::Cargo.lock names an opentelemetry-rust fork again: mirror it"; exit 1; }
           # The commit itself, before a build that would only fail on it later: fetched by id, from there, and compared.
-          fetched() {  # <host/path> <commit> <scratch dir>
-            local got
-            got=$(git init -q "$RUNNER_TEMP/$3" && git -C "$RUNNER_TEMP/$3" fetch -q --depth=1 "https://$1" "$2" && git -C "$RUNNER_TEMP/$3" rev-parse FETCH_HEAD) \
+          # Only the commit object, not its tree (rocksdb's is 252 MB), unless the caller reads the tree: with-tree.
+          fetched() {  # <host/path> <commit> [with-tree]
+            local got dir=$RUNNER_TEMP/${1##*/} filter=--filter=tree:0
+            [ "${3:-}" != with-tree ] || filter=
+            got=$(git init -q "$dir" && git -C "$dir" fetch -q --depth=1 ${filter:+"$filter"} "https://$1" "$2" && git -C "$dir" rev-parse FETCH_HEAD) \
               || { echo "::error::$1 no longer serves $2"; exit 1; }
             [ "$got" = "$2" ] || { echo "::error::$1 served $got, not $2"; exit 1; }
           }
-          mirrored() {  # <repo> <branch> <commit> <times the lock and Cargo.toml name it>
+          mirrored() {  # <repo> <branch> <commit> <times the lock and Cargo.toml name it> [with-tree]
             local gone=github.com/stalwartlabs/$1 here=github.com/Bill-Scheffer/$1 enc=${2//\//%2F} n
             n=$(grep -c "git+https://$gone?branch=$enc#$3" Cargo.lock || true)
             [ "$n" = "$4" ] || { echo "::error::Cargo.lock names $gone at $3 $n time(s), not $4"; exit 1; }
@@ -256,10 +259,10 @@ jobs:
             sed -i "s#git = \"https://$gone\", branch = \"$2\"#git = \"https://$here\", rev = \"$3\"#" Cargo.toml
             [ "$(grep -c "git+https://$here?rev=$3#$3" Cargo.lock)" = "$4" ] || { echo "::error::the lock moved off $3"; exit 1; }
             [ "$(grep -c "git = \"https://$here\", rev = \"$3\"" Cargo.toml)" = "$4" ] || { echo "::error::Cargo.toml does not pin $3"; exit 1; }
-            fetched "$here" "$3" "$1"
+            fetched "$here" "$3" "${5:-}"
           }
           mirrored hickory-dns stalwart/0.26 "$HICKORY_SHA" 3
-          mirrored rust-rocksdb stalwart/0.25 "$ROCKSDB_SHA" 1
+          mirrored rust-rocksdb stalwart/0.25 "$ROCKSDB_SHA" 1 with-tree
           mirrored rxing finder-candidate-cap-0.9.4 "$RXING_SHA" 1
           ! grep -n 'github.com/stalwartlabs' Cargo.lock Cargo.toml || { echo "::error::a stalwartlabs fork is still named (above): mirror it"; exit 1; }
           got=$(git diff --name-only | sort | tr '\n' ' ')
@@ -267,25 +270,24 @@ jobs:
           # The one submodule from a fork: what rust-rocksdb's commit pins, from where, and that its mirror serves it.
           sub=$(git -C "$RUNNER_TEMP/rust-rocksdb" ls-tree FETCH_HEAD librocksdb-sys/rocksdb | awk '$2 == "commit" { print $3 }')
           [ "$sub" = "$ROCKSDB_SUBMODULE_SHA" ] || { echo "::error::rust-rocksdb $ROCKSDB_SHA pins librocksdb-sys/rocksdb at '$sub', not $ROCKSDB_SUBMODULE_SHA"; exit 1; }
-          git -C "$RUNNER_TEMP/rust-rocksdb" show FETCH_HEAD:.gitmodules | grep -qxF $'\turl = https://github.com/stalwartlabs/rocksdb.git' \
+          mods=$(git -C "$RUNNER_TEMP/rust-rocksdb" show FETCH_HEAD:.gitmodules)
+          grep -qxF $'\turl = https://github.com/stalwartlabs/rocksdb.git' <<<"$mods" \
             || { echo "::error::rust-rocksdb's rocksdb submodule no longer comes from stalwartlabs/rocksdb: re-check the redirect"; exit 1; }
-          [ "$(git -C "$RUNNER_TEMP/rust-rocksdb" show FETCH_HEAD:.gitmodules | grep -c 'github.com/stalwartlabs/')" = 1 ] \
+          [ "$(grep -c 'github.com/stalwartlabs/' <<<"$mods")" = 1 ] \
             || { echo "::error::rust-rocksdb names another stalwartlabs submodule: mirror it"; exit 1; }
-          fetched github.com/Bill-Scheffer/rocksdb "$ROCKSDB_SUBMODULE_SHA" rocksdb
+          fetched github.com/Bill-Scheffer/rocksdb "$ROCKSDB_SUBMODULE_SHA"
           # The redirect, in the builder's own stage, right after its WORKDIR: the longer prefix wins (measured).
           [ "$(grep -c '^WORKDIR /build$' Dockerfile)" = 1 ] || { echo "::error::the Dockerfile's chef WORKDIR is not the one this expects"; exit 1; }
           cat > "$RUNNER_TEMP/gitconfig.run" <<'DOCKERFILE'
           RUN printf '[url "https://github.com/Bill-Scheffer/rocksdb"]\n\tinsteadOf = https://github.com/stalwartlabs/rocksdb\n[url "https://stalwartlabs-fork.invalid/"]\n\tinsteadOf = https://github.com/stalwartlabs/\n' > /root/.gitconfig
           DOCKERFILE
-          awk -v f="$RUNNER_TEMP/gitconfig.run" '{ print } /^WORKDIR \/build$/ { while ((getline l < f) > 0) print l }' Dockerfile > "$RUNNER_TEMP/Dockerfile"
-          cp "$RUNNER_TEMP/Dockerfile" Dockerfile
-          [ "$(grep -c 'insteadOf = https://github.com/stalwartlabs/' Dockerfile)" = 1 ] || { echo "::error::the redirect was not written"; exit 1; }
+          sed -i "/^WORKDIR \/build\$/r $RUNNER_TEMP/gitconfig.run" Dockerfile
           n=$(grep -c "^FROM .* $CARGO_CHEF_SOURCE AS chef$" Dockerfile || true)
           [ "$n" = 1 ] || { echo "::error::the Dockerfile's cargo-chef FROM line is not the one this pins ($n match)"; exit 1; }
-          sed -i "s# $CARGO_CHEF_SOURCE AS chef# ${IMAGE}:cargo-chef-${CARGO_CHEF_DIGEST:7:12}@$CARGO_CHEF_DIGEST AS chef#" Dockerfile
-          grep -qxF "FROM --platform=\$BUILDPLATFORM ${IMAGE}:cargo-chef-${CARGO_CHEF_DIGEST:7:12}@$CARGO_CHEF_DIGEST AS chef" Dockerfile \
+          sed -i "s# $CARGO_CHEF_SOURCE AS chef# $CARGO_CHEF_COPY@$CARGO_CHEF_DIGEST AS chef#" Dockerfile
+          grep -qxF "FROM --platform=\$BUILDPLATFORM $CARGO_CHEF_COPY@$CARGO_CHEF_DIGEST AS chef" Dockerfile \
             || { echo "::error::the base image was not pinned"; exit 1; }
-          ! grep -q 'docker.io/lukemathwalker' Dockerfile || { echo "::error::the Dockerfile still names Docker Hub's cargo-chef"; exit 1; }
+          ! grep -qF "$CARGO_CHEF_SOURCE" Dockerfile || { echo "::error::the Dockerfile still names Docker Hub's cargo-chef"; exit 1; }
           # Stage them, so the next step's diff under crates/ is 0004 alone.
           git add -- Cargo.lock Cargo.toml Dockerfile
 
