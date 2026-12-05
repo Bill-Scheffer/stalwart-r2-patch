@@ -89,8 +89,14 @@ env:
   STALWART_SHA: 9944df8083af24022c64d586dd6ac949781ad6e2
   # The commit of hickory-dns that this release's Cargo.lock names, on stalwartlabs' fork (the same step says why).
   HICKORY_SHA: f8b92b17fa6c7d09a6959672592106ca1410937b
-  # The commit of rxing that v1.2.2's Cargo.lock names, on stalwartlabs' fork (QR codes in the spam filter; MAI-1546).
+  # The commit of rxing that v1.2.2's Cargo.lock names, on stalwartlabs' fork (QR codes in the spam filter; MAI-1546),
+  # mirrored under this account (MAI-1492).
   RXING_SHA: 5199da7b82b4c7d58b5ff809184369e2e858fbc4
+  # The commit of rust-rocksdb that v1.2.2's Cargo.lock names, on stalwartlabs' fork (stalwart/0.25), and the commit of
+  # rocksdb that its librocksdb-sys/rocksdb submodule pins, on stalwartlabs' rocksdb fork (stalwart/11.8.1). Both mirrored
+  # under this account (MainThrive MAI-1492).
+  ROCKSDB_SHA: f6169ca36d74c15637f8c6396c34e82aa73d0d47
+  ROCKSDB_SUBMODULE_SHA: d2ea7067099d57c5c85bd076f2cc1ca8fb4c5d04
   # The builder's base image (rustc 1.100.0), the digest the v1.1.1 stack was first built and tested with (MAI-1441), and
   # the v1.2.1 and v1.2.2 stacks too (MAI-1546): upstream's Dockerfile names a floating tag.
   CARGO_CHEF_DIGEST: sha256:4d92a0744e1fc09016839c7658af38a00157c8d542a1684b32ce60f9a364fd31
@@ -214,46 +220,66 @@ jobs:
           ! grep -q '^name = "rust-s3"$' Cargo.lock || { echo "::error::Cargo.lock names rust-s3 again: re-check R2 DELETE signing"; exit 1; }
           [ -z "$(git status --porcelain)" ] || { echo "::error::the checkout is not upstream's commit as tagged"; git status --porcelain; exit 1; }
 
-      # hickory-dns comes from a fork under stalwartlabs, by branch (stalwartlabs/hickory-dns, stalwart/0.26), which v1.2.2
-      # still names at the same commit as v1.1.1 and v0.16.27. It comes from a mirror under this account (MainThrive MAI-1285), pinned by
-      # commit rather than branch, so a deleted or moved fork cannot break a cold-cache build (0.16.27's opentelemetry fork
-      # did, MAI-1072) and cargo resolves the commit the lock names, never a newer one. v1 names no opentelemetry fork: it
-      # dropped those crates for its own exporters. The counts fail on a release that names hickory differently: re-check
-      # this step then.
+      # Every fork Stalwart's lock names is under stalwartlabs, by branch: hickory-dns (stalwart/0.26, the same commit since
+      # v0.16.27), rust-rocksdb (stalwart/0.25, since v1.1.1) and rxing (finder-candidate-cap-0.9.4, new in v1.2.2). Each comes
+      # from a mirror under this account (MainThrive MAI-1285 for hickory-dns, MAI-1492 for the other two), pinned by commit
+      # rather than branch, so a deleted or moved fork cannot break a cold-cache build (0.16.27's opentelemetry fork did,
+      # MAI-1072) and cargo resolves the commit the lock names, never a newer one. v1 names no opentelemetry fork: it dropped
+      # those crates for its own exporters. The counts fail on a release that names a fork differently: re-check this step then.
+      # rust-rocksdb's commit pins a submodule, librocksdb-sys/rocksdb, at a commit that exists only on a fourth stalwartlabs
+      # fork (stalwartlabs/rocksdb, stalwart/11.8.1). Its URL is inside the mirrored commit, so it cannot be rewritten without
+      # changing that commit: the builder's git config redirects it to its mirror instead (url.insteadOf, which cargo
+      # honours for a submodule, measured), and sends every other github.com/stalwartlabs/ address to an unreachable host.
+      # So a build that passes fetched nothing from a stalwartlabs fork (MAI-1492).
       # The base image goes with it: upstream's Dockerfile builds on a floating tag, which is how the cached layer was lost and
       # what would change the compiler under a security fix. It is pinned here, by digest, to this package's copy (the step
       # above made it and read it back).
-      - name: hickory-dns is the commit Stalwart's lock names, from where that commit still exists, and the builder's base is pinned
+      - name: Every fork Stalwart's lock names is the commit it names, from a mirror under this account, and the builder's base is pinned
         working-directory: stalwart
         run: |
           set -eu
           ! grep -q 'opentelemetry-rust' Cargo.lock || { echo "::error::Cargo.lock names an opentelemetry-rust fork again: mirror it"; exit 1; }
-          HGONE=github.com/stalwartlabs/hickory-dns
-          HHERE=github.com/Bill-Scheffer/hickory-dns
-          n=$(grep -c "git+https://$HGONE?branch=stalwart%2F0.26#$HICKORY_SHA" Cargo.lock || true)
-          [ "$n" = 3 ] || { echo "::error::Cargo.lock names $HGONE at $HICKORY_SHA $n time(s), not 3"; exit 1; }
-          n=$(grep -c "git = \"https://$HGONE\", branch = \"stalwart/0.26\"" Cargo.toml || true)
-          [ "$n" = 3 ] || { echo "::error::Cargo.toml patches from $HGONE's stalwart/0.26 $n time(s), not 3"; exit 1; }
-          sed -i "s#git+https://$HGONE?branch=stalwart%2F0.26#git+https://$HHERE?rev=$HICKORY_SHA#" Cargo.lock
-          sed -i "s#git = \"https://$HGONE\", branch = \"stalwart/0.26\"#git = \"https://$HHERE\", rev = \"$HICKORY_SHA\"#" Cargo.toml
-          ! grep -q "$HGONE" Cargo.lock Cargo.toml || { echo "::error::$HGONE is still named"; exit 1; }
-          [ "$(grep -c "git+https://$HHERE?rev=$HICKORY_SHA#$HICKORY_SHA" Cargo.lock)" = 3 ] || { echo "::error::the lock moved off $HICKORY_SHA"; exit 1; }
-          [ "$(grep -c "git = \"https://$HHERE\", rev = \"$HICKORY_SHA\"" Cargo.toml)" = 3 ] || { echo "::error::Cargo.toml does not pin $HICKORY_SHA"; exit 1; }
+          # The commit itself, before a build that would only fail on it later: fetched by id, from there, and compared.
+          fetched() {  # <host/path> <commit> <scratch dir>
+            local got
+            got=$(git init -q "$RUNNER_TEMP/$3" && git -C "$RUNNER_TEMP/$3" fetch -q --depth=1 "https://$1" "$2" && git -C "$RUNNER_TEMP/$3" rev-parse FETCH_HEAD) \
+              || { echo "::error::$1 no longer serves $2"; exit 1; }
+            [ "$got" = "$2" ] || { echo "::error::$1 served $got, not $2"; exit 1; }
+          }
+          mirrored() {  # <repo> <branch> <commit> <times the lock and Cargo.toml name it>
+            local gone=github.com/stalwartlabs/$1 here=github.com/Bill-Scheffer/$1 enc=${2//\//%2F} n
+            n=$(grep -c "git+https://$gone?branch=$enc#$3" Cargo.lock || true)
+            [ "$n" = "$4" ] || { echo "::error::Cargo.lock names $gone at $3 $n time(s), not $4"; exit 1; }
+            n=$(grep -c "git = \"https://$gone\", branch = \"$2\"" Cargo.toml || true)
+            [ "$n" = "$4" ] || { echo "::error::Cargo.toml takes $gone's $2 $n time(s), not $4"; exit 1; }
+            sed -i "s#git+https://$gone?branch=$enc#git+https://$here?rev=$3#" Cargo.lock
+            sed -i "s#git = \"https://$gone\", branch = \"$2\"#git = \"https://$here\", rev = \"$3\"#" Cargo.toml
+            [ "$(grep -c "git+https://$here?rev=$3#$3" Cargo.lock)" = "$4" ] || { echo "::error::the lock moved off $3"; exit 1; }
+            [ "$(grep -c "git = \"https://$here\", rev = \"$3\"" Cargo.toml)" = "$4" ] || { echo "::error::Cargo.toml does not pin $3"; exit 1; }
+            fetched "$here" "$3" "$1"
+          }
+          mirrored hickory-dns stalwart/0.26 "$HICKORY_SHA" 3
+          mirrored rust-rocksdb stalwart/0.25 "$ROCKSDB_SHA" 1
+          mirrored rxing finder-candidate-cap-0.9.4 "$RXING_SHA" 1
+          ! grep -n 'github.com/stalwartlabs' Cargo.lock Cargo.toml || { echo "::error::a stalwartlabs fork is still named (above): mirror it"; exit 1; }
           got=$(git diff --name-only | sort | tr '\n' ' ')
           [ "$got" = "Cargo.lock Cargo.toml " ] || { echo "::error::changed files: $got"; exit 1; }
-          # The commit itself, before a build that would only fail on it later: fetched by id, from there, and compared.
-          got=$(git init -q "$RUNNER_TEMP/hickory" && git -C "$RUNNER_TEMP/hickory" fetch -q --depth=1 "https://$HHERE" "$HICKORY_SHA" && git -C "$RUNNER_TEMP/hickory" rev-parse FETCH_HEAD) \
-            || { echo "::error::$HHERE no longer serves $HICKORY_SHA"; exit 1; }
-          [ "$got" = "$HICKORY_SHA" ] || { echo "::error::$HHERE served $got, not $HICKORY_SHA"; exit 1; }
-          # rxing too comes from a fork under stalwartlabs by branch, new in v1.2.2 (MAI-1546). It is not mirrored here yet,
-          # so cargo fetches the commit the lock names from there; this fails before a build if the lock moves off it or
-          # the fork no longer serves it, which is when to mirror it as hickory-dns is.
-          RX=github.com/stalwartlabs/rxing
-          [ "$(grep -c "git+https://$RX?branch=finder-candidate-cap-0.9.4#$RXING_SHA" Cargo.lock || true)" = 1 ] \
-            || { echo "::error::Cargo.lock does not name $RX at $RXING_SHA exactly once"; exit 1; }
-          got=$(git init -q "$RUNNER_TEMP/rxing" && git -C "$RUNNER_TEMP/rxing" fetch -q --depth=1 "https://$RX" "$RXING_SHA" && git -C "$RUNNER_TEMP/rxing" rev-parse FETCH_HEAD) \
-            || { echo "::error::$RX no longer serves $RXING_SHA"; exit 1; }
-          [ "$got" = "$RXING_SHA" ] || { echo "::error::$RX served $got, not $RXING_SHA"; exit 1; }
+          # The one submodule from a fork: what rust-rocksdb's commit pins, from where, and that its mirror serves it.
+          sub=$(git -C "$RUNNER_TEMP/rust-rocksdb" ls-tree FETCH_HEAD librocksdb-sys/rocksdb | awk '$2 == "commit" { print $3 }')
+          [ "$sub" = "$ROCKSDB_SUBMODULE_SHA" ] || { echo "::error::rust-rocksdb $ROCKSDB_SHA pins librocksdb-sys/rocksdb at '$sub', not $ROCKSDB_SUBMODULE_SHA"; exit 1; }
+          git -C "$RUNNER_TEMP/rust-rocksdb" show FETCH_HEAD:.gitmodules | grep -qxF $'\turl = https://github.com/stalwartlabs/rocksdb.git' \
+            || { echo "::error::rust-rocksdb's rocksdb submodule no longer comes from stalwartlabs/rocksdb: re-check the redirect"; exit 1; }
+          [ "$(git -C "$RUNNER_TEMP/rust-rocksdb" show FETCH_HEAD:.gitmodules | grep -c 'github.com/stalwartlabs/')" = 1 ] \
+            || { echo "::error::rust-rocksdb names another stalwartlabs submodule: mirror it"; exit 1; }
+          fetched github.com/Bill-Scheffer/rocksdb "$ROCKSDB_SUBMODULE_SHA" rocksdb
+          # The redirect, in the builder's own stage, right after its WORKDIR: the longer prefix wins (measured).
+          [ "$(grep -c '^WORKDIR /build$' Dockerfile)" = 1 ] || { echo "::error::the Dockerfile's chef WORKDIR is not the one this expects"; exit 1; }
+          cat > "$RUNNER_TEMP/gitconfig.run" <<'DOCKERFILE'
+          RUN printf '[url "https://github.com/Bill-Scheffer/rocksdb"]\n\tinsteadOf = https://github.com/stalwartlabs/rocksdb\n[url "https://stalwartlabs-fork.invalid/"]\n\tinsteadOf = https://github.com/stalwartlabs/\n' > /root/.gitconfig
+          DOCKERFILE
+          awk -v f="$RUNNER_TEMP/gitconfig.run" '{ print } /^WORKDIR \/build$/ { while ((getline l < f) > 0) print l }' Dockerfile > "$RUNNER_TEMP/Dockerfile"
+          cp "$RUNNER_TEMP/Dockerfile" Dockerfile
+          [ "$(grep -c 'insteadOf = https://github.com/stalwartlabs/' Dockerfile)" = 1 ] || { echo "::error::the redirect was not written"; exit 1; }
           n=$(grep -c "^FROM .* $CARGO_CHEF_SOURCE AS chef$" Dockerfile || true)
           [ "$n" = 1 ] || { echo "::error::the Dockerfile's cargo-chef FROM line is not the one this pins ($n match)"; exit 1; }
           sed -i "s# $CARGO_CHEF_SOURCE AS chef# ${IMAGE}:cargo-chef-${CARGO_CHEF_DIGEST:7:12}@$CARGO_CHEF_DIGEST AS chef#" Dockerfile
